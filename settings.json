@@ -1,1 +1,20 @@
-[]
+[
+ {
+  "material": "Black PLA",
+  "thickness": "",
+  "machine": "X1",
+  "source": "MOPA",
+  "op": "Score",
+  "power": "5",
+  "speed": "1000",
+  "passes": "10",
+  "lpc": "",
+  "freq": "40",
+  "pulse": "200",
+  "air": "",
+  "focus": "+5",
+  "date": "2026-12-30",
+  "notes": "moderately white text on black PLA",
+  "id": "3ea25567-8575-43ca-8c6e-ed93e11a2e0a"
+ }
+]
