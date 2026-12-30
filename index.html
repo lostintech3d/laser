@@ -26,7 +26,7 @@ label{display:grid;color:var(--mute);font-size:.85rem}label>*{color:var(--ink);m
 <h1>Laser settings</h1>
 <div class="bar">
  <input id="q" type="search" placeholder="Search material, thickness, notes">
- <select id="fm"><option value="">All machines<option>X1<option>P3<option>S2</select>
+ <select id="fm"><option value="">All machines<option>X1<option>P3<option>S2<option>S1</select>
  <button class="owner primary" id="add">Add setting</button>
  <button id="suggest">Suggest a setting</button>
  <button id="auth">Owner sign in</button>
@@ -43,8 +43,8 @@ label{display:grid;color:var(--mute);font-size:.85rem}label>*{color:var(--ink);m
 <label class="wide">Fine-grained token (leave empty to sign out)<input name="token" type="password"></label>
 </div><button class="primary" value="save">Save sign-in</button> <button value="" formnovalidate>Cancel</button></form></dialog>
 <script>
-const F=[['material','Material'],['thickness','Thickness (mm)','number'],['machine','Machine',['X1','P3','S2']],
-['source','Laser source',['CO2','Diode','UV','Fibre','MOPA']],['op','Operation',['Cut','Engrave','Score']],
+const F=[['material','Material'],['thickness','Thickness (mm)','number'],['machine','Machine',['X1','P3','S2','S1']],
+['source','Laser source',['CO2','Diode','IR','UV','Fibre','MOPA']],['op','Operation',['Cut','Engrave','Score']],
 ['power','Power (%)','number'],['speed','Speed (mm/s)','number'],['passes','Passes','number'],
 ['lpc','Lines/cm','number'],['freq','Frequency (kHz)','number'],['pulse','Pulse width (ns)','number'],
 ['air','Air assist'],['focus','Focus / height'],['date','Date tested','date'],['notes','Notes','area']];
@@ -57,6 +57,15 @@ $('#fields').innerHTML=F.map(([k,l,t])=>{
  :t==='area'?`<textarea name="${k}" rows="3"></textarea>`
  :`<input name="${k}" type="${t||'text'}" step="any" ${k==='material'?'required':''}>`;
  return `<label class="${t==='area'?'wide':''}">${l}${c}</label>`}).join('');
+
+// Laser sources offered per machine. A machine not listed here offers all of them.
+const SOURCES={X1:['CO2','Diode','UV','Fibre','MOPA'],P3:['CO2'],S1:['Diode','IR']};
+function fillSources(keep){
+ const f=$('#edit form').elements,list=[...(SOURCES[f.machine.value]||F.find(x=>x[0]==='source')[2])];
+ if(keep&&!list.includes(keep))list.push(keep); // never silently change a saved entry
+ f.source.innerHTML=list.map(o=>`<option>${esc(o)}`).join('');
+}
+$('#edit form').elements.machine.onchange=()=>fillSources();
 
 function draw(){
  const q=$('#q').value.toLowerCase(),m=$('#fm').value;
@@ -98,6 +107,8 @@ async function commit(change,message){
 }
 function openEdit(r,id,suggest=false){
  editing=id;suggesting=suggest;const f=$('#edit form');f.reset();
+ if(r.machine)f.elements.machine.value=r.machine;
+ fillSources(r.source);
  for(const [k] of F)if(r[k]!==undefined)f.elements[k].value=r[k];
  if(!r.date)f.elements.date.value=new Date().toISOString().slice(0,10);
  $('#edit').returnValue='';$('#edit').showModal();
