@@ -153,9 +153,10 @@ async function loadPending(){
  $('#pending').innerHTML='';if(!auth)return;
  try{
   const issues=await api({},'issues?state=open&per_page=100');
-  pending=issues.filter(i=>!i.pull_request&&i.title.startsWith('Suggestion:')).map(i=>({n:i.number,by:i.user.login,r:parse(i)})).filter(p=>p.r);
-  $('#pending').innerHTML=pending.length?'<h2>Suggestions to review</h2>'+pending.map(p=>
-   `<p>${F.filter(([k])=>p.r[k]).map(([k,l])=>`${l}: <b>${esc(p.r[k])}</b>`).join(', ')}<br>From ${esc(p.by)} (#${p.n}) <button data-n="${p.n}" data-a="yes">Approve</button> <button data-n="${p.n}" data-a="no">Reject</button></p>`).join(''):'';
+  pending=issues.filter(i=>!i.pull_request).map(i=>({n:i.number,title:i.title,by:i.user.login,r:parse(i)}));
+  $('#pending').innerHTML='<h2>Suggestions to review</h2>'+(pending.map(p=>
+   p.r?`<p>${F.filter(([k])=>p.r[k]).map(([k,l])=>`${l}: <b>${esc(p.r[k])}</b>`).join(', ')}<br>From ${esc(p.by)} (#${p.n}) <button data-n="${p.n}" data-a="yes">Approve</button> <button data-n="${p.n}" data-a="no">Reject</button></p>`
+   :`<p>#${p.n} “${esc(p.title)}” has no readable settings block, so it can’t be approved. <a href="https://github.com/${esc(auth.user)}/${esc(auth.repo)}/issues/${p.n}" target="_blank" rel="noopener">Open it</a></p>`).join('')||'<p>GitHub returned no open issues.</p>');
  }catch(e){$('#pending').textContent='Could not load suggestions. '+e.message}
 }
 $('#pending').onclick=async e=>{
