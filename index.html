@@ -28,8 +28,10 @@ label{display:grid;color:var(--mute);font-size:.85rem}label>*{color:var(--ink);m
  <input id="q" type="search" placeholder="Search material, thickness, notes">
  <select id="fm"><option value="">All machines<option>X1<option>P3</select>
  <button class="owner primary" id="add">Add setting</button>
+ <button id="suggest">Suggest a setting</button>
  <button id="auth">Owner sign in</button>
 </div>
+<section id="pending"></section>
 <p id="msg" role="status">Loading…</p>
 <div class="scroll"><table><thead></thead><tbody></tbody></table></div>
 </main>
@@ -48,7 +50,7 @@ const F=[['material','Material'],['thickness','Thickness (mm)','number'],['machi
 ['air','Air assist'],['focus','Focus / height'],['date','Date tested','date'],['notes','Notes','area']];
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
-let rows=[],editing=null,auth=JSON.parse(localStorage.getItem('laserAuth')||'null');
+let suggesting=false,pending=[],rows=[],editing=null,auth=JSON.parse(localStorage.getItem('laserAuth')||'null');
 
 $('#fields').innerHTML=F.map(([k,l,t])=>{
  const c=Array.isArray(t)?`<select name="${k}">${t.map(o=>`<option>${o}`).join('')}</select>`
@@ -67,8 +69,8 @@ function draw(){
  $('#msg').textContent=list.length?'':rows.length?'No settings match that search.':'No settings saved yet.';
 }
 
-async function api(opts={}){
- const res=await fetch(`https://api.github.com/repos/${auth.user}/${auth.repo}/contents/settings.json`,
+async function api(opts={},path='contents/settings.json'){
+ const res=await fetch(`https://api.github.com/repos/${auth.user}/${auth.repo}/${path}`,
   {...opts,cache:'no-store',headers:{Authorization:`Bearer ${auth.token}`,Accept:'application/vnd.github+json'}});
  if(!res.ok)throw Error(`GitHub returned ${res.status}. Check the username, repository and token.`);
  return res.json();
@@ -82,7 +84,7 @@ async function load(){
  try{
   if(auth)rows=decode((await api()).content);
   else{const r=await fetch('settings.json',{cache:'no-store'});if(!r.ok)throw Error('Could not load settings.json.');rows=await r.json()}
-  draw();
+  draw();loadPending();
  }catch(e){$('#msg').textContent=e.message}
 }
 // Always apply the change to the latest copy, so two devices don't overwrite each other
@@ -91,17 +93,17 @@ async function commit(change,message){
  try{
   const file=await api(),next=change(decode(file.content));
   await api({method:'PUT',body:JSON.stringify({message,content:encode(next),sha:file.sha})});
-  rows=next;draw();$('#msg').textContent='Saved. Visitors will see it in a minute or two.';
+  rows=next;draw();$('#msg').textContent='Saved. Visitors will see it in a minute or two.';return true;
  }catch(e){$('#msg').textContent='Not saved. '+e.message}
 }
-function openEdit(r,id){
- editing=id;const f=$('#edit form');f.reset();
+function openEdit(r,id,suggest=false){
+ editing=id;suggesting=suggest;const f=$('#edit form');f.reset();
  for(const [k] of F)if(r[k]!==undefined)f.elements[k].value=r[k];
  if(!r.date)f.elements.date.value=new Date().toISOString().slice(0,10);
  $('#edit').returnValue='';$('#edit').showModal();
 }
 $('#edit').onclose=()=>{
- if($('#edit').returnValue!=='save')return;
+ if($('#edit').returnValue!=='save'||suggesting)return;
  const r=Object.fromEntries(new FormData($('#edit form')));r.id=editing||crypto.randomUUID();
  commit(all=>[...all.filter(x=>x.id!==r.id),r],`Setting: ${r.material}`);
 };
@@ -128,6 +130,40 @@ $('#login').onclose=()=>{
  auth=d.token?d:null;
  auth?localStorage.setItem('laserAuth',JSON.stringify(auth)):localStorage.removeItem('laserAuth');
  load();
+};
+// Visitors: open a pre-filled GitHub issue
+const host=location.hostname,OWNER=host.split('.')[0],REPO=location.pathname.split('/')[1]||host;
+$('#suggest').onclick=()=>openEdit({},null,true);
+$('#edit form').onsubmit=e=>{
+ if(!suggesting||e.submitter?.value!=='save')return;
+ const r=Object.fromEntries(new FormData(e.target));
+ const body='Suggested setting. Add any context above the block.\n\n```json\n'+JSON.stringify(r,null,1)+'\n```';
+ window.open(`https://github.com/${OWNER}/${REPO}/issues/new?`+new URLSearchParams({title:`Suggestion: ${r.material} (${r.machine})`,body}),'_blank','noopener');
+};
+
+// Owner: review open suggestions. Issue text is untrusted, so keep known fields only.
+function parse(issue){
+ try{
+  const d=JSON.parse(issue.body.match(/```json\s*([\s\S]*)```/)[1]);
+  const r=Object.fromEntries(F.map(([k])=>[k,String(d[k]??'')]));
+  return r.material?{...r,id:'issue-'+issue.number}:null;
+ }catch{return null}
+}
+async function loadPending(){
+ $('#pending').innerHTML='';if(!auth)return;
+ try{
+  const issues=await api({},'issues?state=open&per_page=100');
+  pending=issues.filter(i=>!i.pull_request&&i.title.startsWith('Suggestion:')).map(i=>({n:i.number,by:i.user.login,r:parse(i)})).filter(p=>p.r);
+  $('#pending').innerHTML=pending.length?'<h2>Suggestions to review</h2>'+pending.map(p=>
+   `<p>${F.filter(([k])=>p.r[k]).map(([k,l])=>`${l}: <b>${esc(p.r[k])}</b>`).join(', ')}<br>From ${esc(p.by)} (#${p.n}) <button data-n="${p.n}" data-a="yes">Approve</button> <button data-n="${p.n}" data-a="no">Reject</button></p>`).join(''):'';
+ }catch(e){$('#pending').textContent='Could not load suggestions. '+e.message}
+}
+$('#pending').onclick=async e=>{
+ const {a,n}=e.target.dataset;if(!a)return;
+ const p=pending.find(x=>x.n==n);e.target.disabled=true;
+ if(a==='yes'&&!await commit(all=>[...all.filter(x=>x.id!==p.r.id),p.r],`Approve #${n}: ${p.r.material}`))return void(e.target.disabled=false);
+ try{await api({method:'PATCH',body:JSON.stringify({state:'closed',state_reason:a==='yes'?'completed':'not_planned'})},`issues/${n}`);loadPending()}
+ catch(err){$('#msg').textContent='Could not close the issue. '+err.message}
 };
 $('#q').oninput=$('#fm').onchange=draw;
 load();
