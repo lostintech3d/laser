@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en-GB">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laser settings</title>
+<style>
+:root{--bg:#eef0ef;--card:#fff;--ink:#17201c;--mute:#5d6963;--line:#cbd2ce;--acc:#0b7a45;color-scheme:light dark}
+@media(prefers-color-scheme:dark){:root{--bg:#141a17;--card:#1d2521;--ink:#e6ece9;--mute:#9aa8a1;--line:#35423b;--acc:#4fd18d}}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:70rem;margin:auto;padding:1.5rem 1rem}
+h1{margin:0;font-size:2rem;border-bottom:4px solid var(--acc)}
+.bar{display:flex;gap:.5rem;flex-wrap:wrap;margin:1rem 0}
+input,select,button,textarea{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:4px;padding:.4rem .6rem}
+button{cursor:pointer}.primary{border-color:var(--acc);color:var(--acc);font-weight:600}
+#q{flex:1;min-width:12rem}
+.scroll{overflow-x:auto;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.5rem .7rem;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mute);font-weight:500}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;width:min(34rem,90vw)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem;margin-bottom:1rem}
+label{display:grid;color:var(--mute);font-size:.85rem}label>*{color:var(--ink);min-width:0}
+.wide{grid-column:1/-1}.owner{display:none}body.signed .owner{display:inline-block}
+</style>
+<main>
+<h1>Laser settings</h1>
+<div class="bar">
+ <input id="q" type="search" placeholder="Search material, thickness, notes">
+ <select id="fm"><option value="">All machines<option>X1<option>P3</select>
+ <button class="owner primary" id="add">Add setting</button>
+ <button id="auth">Owner sign in</button>
+</div>
+<p id="msg" role="status">Loading…</p>
+<div class="scroll"><table><thead></thead><tbody></tbody></table></div>
+</main>
+<dialog id="edit"><form method="dialog"><div class="grid" id="fields"></div>
+<button class="primary" value="save">Save</button> <button value="" formnovalidate>Cancel</button></form></dialog>
+<dialog id="login"><form method="dialog"><div class="grid">
+<label class="wide">GitHub username<input name="user" required></label>
+<label class="wide">Repository name<input name="repo" required></label>
+<label class="wide">Fine-grained token (leave empty to sign out)<input name="token" type="password"></label>
+</div><button class="primary" value="save">Save sign-in</button> <button value="" formnovalidate>Cancel</button></form></dialog>
+<script>
+const F=[['material','Material'],['thickness','Thickness (mm)','number'],['machine','Machine',['X1','P3']],
+['source','Laser source',['CO2','Diode','UV','Fibre','MOPA']],['op','Operation',['Cut','Engrave','Score']],
+['power','Power (%)','number'],['speed','Speed (mm/s)','number'],['passes','Passes','number'],
+['lpc','Lines/cm','number'],['freq','Frequency (kHz)','number'],['pulse','Pulse width (ns)','number'],
+['air','Air assist'],['focus','Focus / height'],['date','Date tested','date'],['notes','Notes','area']];
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+let rows=[],editing=null,auth=JSON.parse(localStorage.getItem('laserAuth')||'null');
+
+$('#fields').innerHTML=F.map(([k,l,t])=>{
+ const c=Array.isArray(t)?`<select name="${k}">${t.map(o=>`<option>${o}`).join('')}</select>`
+ :t==='area'?`<textarea name="${k}" rows="3"></textarea>`
+ :`<input name="${k}" type="${t||'text'}" step="any" ${k==='material'?'required':''}>`;
+ return `<label class="${t==='area'?'wide':''}">${l}${c}</label>`}).join('');
+
+function draw(){
+ const q=$('#q').value.toLowerCase(),m=$('#fm').value;
+ const list=rows.filter(r=>(!m||r.machine===m)&&Object.values(r).join(' ').toLowerCase().includes(q))
+  .sort((a,b)=>a.material.localeCompare(b.material)||a.thickness-b.thickness);
+ const cols=F.filter(([k])=>list.some(r=>r[k]));
+ $('thead').innerHTML='<tr>'+cols.map(c=>`<th>${c[1]}`).join('')+(auth?'<th>':'');
+ $('tbody').innerHTML=list.map(r=>'<tr>'+cols.map(([k])=>`<td>${esc(r[k])}`).join('')+
+  (auth?`<td><button data-a="edit" data-id="${r.id}">Edit</button> <button data-a="copy" data-id="${r.id}">Copy</button> <button data-a="del" data-id="${r.id}">Delete</button>`:'')).join('');
+ $('#msg').textContent=list.length?'':rows.length?'No settings match that search.':'No settings saved yet.';
+}
+
+async function api(opts={}){
+ const res=await fetch(`https://api.github.com/repos/${auth.user}/${auth.repo}/contents/settings.json`,
+  {...opts,cache:'no-store',headers:{Authorization:`Bearer ${auth.token}`,Accept:'application/vnd.github+json'}});
+ if(!res.ok)throw Error(`GitHub returned ${res.status}. Check the username, repository and token.`);
+ return res.json();
+}
+const decode=b=>JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\n/g,'')),c=>c.charCodeAt(0))));
+const encode=o=>btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o,null,1))));
+
+async function load(){
+ document.body.classList.toggle('signed',!!auth);
+ $('#auth').textContent=auth?'Sign-in details':'Owner sign in';
+ try{
+  if(auth)rows=decode((await api()).content);
+  else{const r=await fetch('settings.json',{cache:'no-store'});if(!r.ok)throw Error('Could not load settings.json.');rows=await r.json()}
+  draw();
+ }catch(e){$('#msg').textContent=e.message}
+}
+// Always apply the change to the latest copy, so two devices don't overwrite each other
+async function commit(change,message){
+ $('#msg').textContent='Saving…';
+ try{
+  const file=await api(),next=change(decode(file.content));
+  await api({method:'PUT',body:JSON.stringify({message,content:encode(next),sha:file.sha})});
+  rows=next;draw();$('#msg').textContent='Saved. Visitors will see it in a minute or two.';
+ }catch(e){$('#msg').textContent='Not saved. '+e.message}
+}
+function openEdit(r,id){
+ editing=id;const f=$('#edit form');f.reset();
+ for(const [k] of F)if(r[k]!==undefined)f.elements[k].value=r[k];
+ if(!r.date)f.elements.date.value=new Date().toISOString().slice(0,10);
+ $('#edit').returnValue='';$('#edit').showModal();
+}
+$('#edit').onclose=()=>{
+ if($('#edit').returnValue!=='save')return;
+ const r=Object.fromEntries(new FormData($('#edit form')));r.id=editing||crypto.randomUUID();
+ commit(all=>[...all.filter(x=>x.id!==r.id),r],`Setting: ${r.material}`);
+};
+$('tbody').onclick=e=>{
+ const {a,id}=e.target.dataset;if(!a)return;const r=rows.find(x=>x.id===id);
+ if(a==='edit')openEdit(r,id);
+ if(a==='copy')openEdit({...r,date:''},null);
+ if(a==='del'){
+  if(e.target.textContent==='Delete'){e.target.textContent='Confirm delete';return}
+  commit(all=>all.filter(x=>x.id!==id),`Delete: ${r.material}`);
+ }
+};
+$('#add').onclick=()=>openEdit({},null);
+$('#auth').onclick=()=>{
+ const f=$('#login form'),host=location.hostname;
+ f.elements.user.value=auth?.user||(host.endsWith('.github.io')?host.split('.')[0]:'');
+ f.elements.repo.value=auth?.repo||location.pathname.split('/')[1]||'';
+ f.elements.token.value=auth?.token||'';
+ $('#login').returnValue='';$('#login').showModal();
+};
+$('#login').onclose=()=>{
+ if($('#login').returnValue!=='save')return;
+ const d=Object.fromEntries(new FormData($('#login form')));
+ auth=d.token?d:null;
+ auth?localStorage.setItem('laserAuth',JSON.stringify(auth)):localStorage.removeItem('laserAuth');
+ load();
+};
+$('#q').oninput=$('#fm').onchange=draw;
+load();
+</script>
+</html>
