@@ -16,5 +16,23 @@
   "date": "2026-12-30",
   "notes": "moderately white text on black PLA",
   "id": "3ea25567-8575-43ca-8c6e-ed93e11a2e0a"
+ },
+ {
+  "material": "Black ABS",
+  "thickness": "",
+  "machine": "S1",
+  "source": "MOPA",
+  "op": "Engrave",
+  "power": "1",
+  "speed": "200",
+  "passes": "3",
+  "lpc": "160",
+  "freq": "",
+  "pulse": "",
+  "air": "No",
+  "focus": "+ 5 mm",
+  "date": "2026-12-30",
+  "notes": "Good white on Black ABS\nIR - not MOPA",
+  "id": "issue-1"
  }
 ]
